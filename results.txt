@@ -1,0 +1,134 @@
+=== 1. SERIES: centre value u(0.5,0.5) and truncation
+centre value (1D-form, 2000 terms): 0.073671353281
+P=    1 terms=       1  u_P=0.0821278580  error=8.46e-03
+P=    3 terms=       4  u_P=0.0721914011  error=1.48e-03
+P=    5 terms=       9  u_P=0.0742056767  error=5.34e-04
+P=   11 terms=      36  u_P=0.0736005296  error=7.08e-05
+P=   21 terms=     121  u_P=0.0736834091  error=1.21e-05
+P=   51 terms=     676  u_P=0.0736704406  error=9.13e-07
+P=  101 terms=    2601  u_P=0.0736714750  error=1.22e-07
+P=  201 terms=   10201  u_P=0.0736713689  error=1.57e-08
+P=  401 terms=   40401  u_P=0.0736713553  error=1.99e-09
+P= 1001 terms=  251001  u_P=0.0736713534  error=1.29e-10
+P= 2001 terms= 1002001  u_P=0.0736713533  error=1.71e-11
+
+Truncation on a grid (max over grid points), m=79:
+P=  101  max |double series - 1D-form| = 2.35e-06
+P=  201  max |double series - 1D-form| = 1.96e-07
+P=  401  max |double series - 1D-form| = 4.95e-08
+P=  801  max |double series - 1D-form| = 6.26e-09
+P= 1601  max |double series - 1D-form| = 7.70e-10
+P= 2001  max |double series - 1D-form| = 4.35e-10
+P= 4001  max |double series - 1D-form| = 2.56e-11
+
+=== 2. VERIFICATION  u*=sin(pi x) sin(pi y),  f*=2 pi^2 sin sin
+m=   9 h=1/10  max=8.265e-03  L2=4.133e-03
+m=  19 h=1/20  max=2.059e-03 (order 2.01)  L2=1.029e-03 (order 2.01)
+m=  39 h=1/40  max=5.142e-04 (order 2.00)  L2=2.571e-04 (order 2.00)
+m=  79 h=1/80  max=1.285e-04 (order 2.00)  L2=6.426e-05 (order 2.00)
+m= 159 h=1/160  max=3.213e-05 (order 2.00)  L2=1.606e-05 (order 2.00)
+
+=== 3. POISSON f=1: error against the series reference (P=4001)
+m=   9 N=    81 h=1/10  U_c=0.07309844  u_c=0.07367135  |diff|=5.729e-04  max=5.729e-04  L2=3.405e-04  e_max/h^2=0.0573  series-vs-1D=2.6e-12
+m=  19 N=   361 h=1/20  U_c=0.07352671  u_c=0.07367135  |diff|=1.446e-04  max=1.446e-04  L2=8.634e-05  e_max/h^2=0.0579  series-vs-1D=6.1e-12 order max 1.99 L2 1.98
+m=  39 N=  1521 h=1/40  U_c=0.07363510  u_c=0.07367135  |diff|=3.625e-05  max=3.625e-05  L2=2.167e-05  e_max/h^2=0.0580  series-vs-1D=1.3e-11 order max 2.00 L2 1.99
+m=  79 N=  6241 h=1/80  U_c=0.07366228  u_c=0.07367135  |diff|=9.068e-06  max=9.068e-06  L2=5.424e-06  e_max/h^2=0.0580  series-vs-1D=2.6e-11 order max 2.00 L2 2.00
+m= 159 N= 25281 h=1/160  U_c=0.07366909  u_c=0.07367135  |diff|=2.267e-06  max=2.267e-06  L2=1.356e-06  e_max/h^2=0.0580  series-vs-1D=5.1e-11 order max 2.00 L2 2.00
+
+Truncation check on every grid: max |series(P=2001) - series(P=4001)|
+m=9  3.69e-11
+m=19  8.57e-11
+m=39  1.77e-10
+m=79  4.61e-10
+m=99  4.46e-10
+m=159  4.61e-10
+relative discrete 2-norm discretisation error ||U-u||/||u||: m=9: 8.254e-03, m=19: 2.093e-03, m=39: 5.252e-04, m=79: 1.315e-04, m=159: 3.287e-05
+
+--- small examples
+m=2 h=1/3:
+ FD: [[0.05555556 0.05555556]
+ [0.05555556 0.05555556]]
+ series: [[0.06034592 0.06034592]
+ [0.06034592 0.06034592]]
+ max |U-u| = 4.790e-03
+m=3 h=1/4:
+ FD: [[0.04296875 0.0546875  0.04296875]
+ [0.0546875  0.0703125  0.0546875 ]
+ [0.04296875 0.0546875  0.04296875]]
+ series: [[0.04528616 0.05733491 0.04528616]
+ [0.05733491 0.07367135 0.05733491]
+ [0.04528616 0.05733491 0.04528616]]
+ max |U-u| = 3.359e-03
+
+=== 4. CONDITIONING
+m=  9  lambda_min=19.5774 (pi^2*2=19.7392)  lambda_max=780.42  kappa=39.863  cot^2(pi h/2)=39.863  4/(pi^2 h^2)=40.528
+m= 19  lambda_min=19.6987 (pi^2*2=19.7392)  lambda_max=3180.30  kappa=161.448  cot^2(pi h/2)=161.448  4/(pi^2 h^2)=162.114
+m= 39  lambda_min=19.7291 (pi^2*2=19.7392)  lambda_max=12780.27  kappa=647.789  cot^2(pi h/2)=647.789  4/(pi^2 h^2)=648.456
+kappa formula for the other grids: m=79: 2593.2, m=159: 10374.6
+sensitivity test (m=39): perturb S by relative size delta in random direction
+delta=1e-02  worst relative change of U (20 random tries)=5.58e-04   bound kappa*delta=6.48e+00   ratio change/delta=0.06
+delta=1e-04  worst relative change of U (20 random tries)=7.08e-06   bound kappa*delta=6.48e-02   ratio change/delta=0.07
+delta=1e-06  worst relative change of U (20 random tries)=8.10e-08   bound kappa*delta=6.48e-04   ratio change/delta=0.08
+worst case m=19: delta=1e-6, relative change of U = 1.614e-04, kappa*delta = 1.614e-04
+
+=== 5. SOLVER COMPARISON (tol 1e-08 on relative residual, start x0=0)
+Timing rule: median of several repetitions. Included: factorisation / IC(0) set-up, building the band storage or
+triangular factors, and the solve. NOT included: assembling A_h and S, and computing the residual afterwards.
+--- m=19  N=361  (repetitions: fast methods 7, Jacobi/GS 3)
+Sparse LU        it=None    rho=1.03e-14  rel.err vs LU=0.00e+00  time=0.0006 s
+Dense Cholesky   it=None    rho=1.24e-14  rel.err vs LU=1.08e-15  time=0.0014 s
+Banded Cholesky  it=None    rho=1.74e-14  rel.err vs LU=9.88e-16  time=0.0002 s
+Jacobi           it=1474    rho=9.98e-09  rel.err vs LU=1.17e-08  time=0.0143 s
+Gauss-Seidel     it=738     rho=9.98e-09  rel.err vs LU=1.16e-08  time=0.0129 s
+CG               it=35      rho=6.96e-09  rel.err vs LU=1.28e-10  time=0.0004 s
+IC(0)-CG         it=19      rho=4.84e-09  rel.err vs LU=2.44e-10  time=0.0021 s   (set-up 0.0015 + iterations 0.0006)
+kappa=161.4 ; bound rel.error <= kappa*rho for CG: 1.12e-06 (actual 1.28e-10); for Jacobi: 1.61e-06 (actual 1.17e-08)
+storage: nnz(A)=1729, nnz(IC0 L)=1045 (same pattern as lower part of A), banded Cholesky (m+1)N=7220 numbers, dense N^2=130321
+--- m=39  N=1521  (repetitions: fast methods 7, Jacobi/GS 3)
+Sparse LU        it=None    rho=4.37e-14  rel.err vs LU=0.00e+00  time=0.0025 s
+Dense Cholesky   it=None    rho=4.70e-14  rel.err vs LU=8.43e-15  time=0.0488 s
+Banded Cholesky  it=None    rho=9.29e-14  rel.err vs LU=1.45e-14  time=0.0011 s
+Jacobi           it=5907    rho=9.98e-09  rel.err vs LU=1.20e-08  time=0.0836 s
+Gauss-Seidel     it=2955    rho=9.95e-09  rel.err vs LU=1.19e-08  time=0.1031 s
+CG               it=73      rho=7.21e-09  rel.err vs LU=7.04e-11  time=0.0014 s
+IC(0)-CG         it=34      rho=1.00e-08  rel.err vs LU=3.94e-10  time=0.0106 s   (set-up 0.0078 + iterations 0.0029)
+kappa=647.8 ; bound rel.error <= kappa*rho for CG: 4.67e-06 (actual 7.04e-11); for Jacobi: 6.46e-06 (actual 1.20e-08)
+storage: nnz(A)=7449, nnz(IC0 L)=4485 (same pattern as lower part of A), banded Cholesky (m+1)N=60840 numbers, dense N^2=2313441
+--- m=79  N=6241  (repetitions: fast methods 7, Jacobi/GS 3)
+Sparse LU        it=None    rho=1.66e-13  rel.err vs LU=0.00e+00  time=0.0146 s
+Dense Cholesky   it=None    rho=2.02e-13  rel.err vs LU=2.49e-14  time=2.0047 s
+Banded Cholesky  it=None    rho=2.90e-13  rel.err vs LU=2.36e-14  time=0.0096 s
+Jacobi           it=23628   rho=1.00e-08  rel.err vs LU=1.21e-08  time=1.1685 s
+Gauss-Seidel     it=11815   rho=1.00e-08  rel.err vs LU=1.21e-08  time=1.4553 s
+CG               it=148     rho=8.03e-09  rel.err vs LU=6.38e-11  time=0.0070 s
+IC(0)-CG         it=63      rho=8.66e-09  rel.err vs LU=1.82e-10  time=0.0398 s   (set-up 0.0258 + iterations 0.0140)
+kappa=2593.2 ; bound rel.error <= kappa*rho for CG: 2.08e-05 (actual 6.38e-11); for Jacobi: 2.59e-05 (actual 1.21e-08)
+storage: nnz(A)=30889, nnz(IC0 L)=18565 (same pattern as lower part of A), banded Cholesky (m+1)N=499280 numbers, dense N^2=38950081
+--- m=99  N=9801  (repetitions: fast methods 7, Jacobi/GS 3)
+Sparse LU        it=None    rho=2.91e-13  rel.err vs LU=0.00e+00  time=0.0209 s
+Banded Cholesky  it=None    rho=4.57e-13  rel.err vs LU=5.68e-14  time=0.0174 s
+Jacobi           it=36917   rho=1.00e-08  rel.err vs LU=1.22e-08  time=2.4828 s
+Gauss-Seidel     it=18460   rho=9.99e-09  rel.err vs LU=1.21e-08  time=3.9335 s
+CG               it=185     rho=9.29e-09  rel.err vs LU=6.82e-11  time=0.0153 s
+IC(0)-CG         it=78      rho=9.11e-09  rel.err vs LU=1.26e-10  time=0.0924 s   (set-up 0.0632 + iterations 0.0292)
+kappa=4052.2 ; bound rel.error <= kappa*rho for CG: 3.77e-05 (actual 6.82e-11); for Jacobi: 4.05e-05 (actual 1.22e-08)
+storage: nnz(A)=48609, nnz(IC0 L)=29205 (same pattern as lower part of A), banded Cholesky (m+1)N=980100 numbers, dense N^2=96059601
+--- m=159  N=25281  (repetitions: fast methods 5, Jacobi/GS 1)
+Sparse LU        it=None    rho=6.59e-13  rel.err vs LU=0.00e+00  time=0.0727 s
+Banded Cholesky  it=None    rho=1.50e-12  rel.err vs LU=9.32e-14  time=0.1132 s
+Jacobi           it=94497   rho=1.00e-08  rel.err vs LU=1.22e-08  time=18.3297 s
+Gauss-Seidel     it=47250   rho=1.00e-08  rel.err vs LU=1.22e-08  time=24.8486 s
+CG               it=296     rho=9.25e-09  rel.err vs LU=7.34e-11  time=0.0673 s
+IC(0)-CG         it=123     rho=8.68e-09  rel.err vs LU=1.08e-10  time=0.2499 s   (set-up 0.1168 + iterations 0.1331)
+kappa=10374.6 ; bound rel.error <= kappa*rho for CG: 9.60e-05 (actual 7.34e-11); for Jacobi: 1.04e-04 (actual 1.22e-08)
+storage: nnz(A)=125769, nnz(IC0 L)=75525 (same pattern as lower part of A), banded Cholesky (m+1)N=4044960 numbers, dense N^2=639128961
+
+Theory for iterations: Jacobi ~ ln(1/tol)/ -ln(cos(pi h)),  GS ~ half of that, CG ~ (sqrt(kappa)/2) ln(2/tol)
+m=19  Jacobi 1487  GS 743  CG estimate 121
+m=39  Jacobi 5966  GS 2983  CG estimate 243
+m=79  Jacobi 23884  GS 11942  CG estimate 487
+m=99  Jacobi 37322  GS 18661  CG estimate 608
+m=159  Jacobi 95554  GS 47777  CG estimate 973
+
+spy m=7 (N=49): nnz(A)=217, nnz(L)=349, lower triangle of A=133
+done

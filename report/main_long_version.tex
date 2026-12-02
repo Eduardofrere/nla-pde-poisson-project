@@ -1,0 +1,410 @@
+\documentclass[clean,onecolumn]{bam-project}
+
+\BAMtitle{Steady-State Temperature of a Plate - The Poisson Equation}
+\BAMshorttitle{Steady-State Temperature of a Plate - The Poisson Equation}
+\BAMcourse{Partial Differential Equation - Numerical Linear Algebra}
+\BAMteam{Jaime Arrabal Gómez\\[0.2em]Eduardo María de Carvalho Amaro Frère\\[0.2em]Mateo Brunet-Debaines Ortiz\\[0.2em]Rufus Oliver Howard-Vyse\\[0.2em]Armando Trivellato Pérez-Cuvit}
+\BAMinstructors{Laura Álvaro Gómez, Ignacio Zubizarreta Ballesteros}
+\BAMsubmissiondate{November 20, 2026}
+\BAMbibliographystyle{amsplain}
+\BAMbibliographyfile{references}
+
+\newif\ifBAMshowtoc
+\BAMshowtocfalse
+
+\usepackage{booktabs,amsmath,amssymb,graphicx}
+\newcommand{\Ah}{A_h}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+
+\begin{document}
+
+\makebamtitle
+
+\section*{Abstract}
+We study the steady-state temperature of a thin square plate that produces heat uniformly while its edges are kept at a fixed temperature. After scaling, this is the Poisson problem $-\Delta u=1$ on $(0,1)^2$ with $u=0$ on the boundary. We derive a reference solution as a double sine series and discretise the problem with the five-point finite-difference scheme, which gives a sparse symmetric positive definite system $\Ah U=S$. The code is first verified on a problem with a known solution (observed order 2.00). For the plate, the error with respect to the series decreases with order $2$ on grids up to $159\times159$ ($N=25\,281$ unknowns) and is $2.3\times10^{-6}$ in the maximum norm on the finest grid. We compare sparse LU, dense and banded Cholesky, Jacobi, Gauss--Seidel, conjugate gradients (CG) and CG with an incomplete Cholesky preconditioner, IC(0), using the same stopping test $\norm{S-\Ah U}_2/\norm{S}_2<10^{-8}$. The iterations grow like $h^{-2}$ for Jacobi and Gauss--Seidel and like $h^{-1}$ for CG; CG and sparse LU were the fastest methods, while IC(0) halved the iterations but did not reduce the runtime in our implementation. The solver error was always far below the discretisation error.
+
+\medskip\noindent\textbf{Keywords:} Poisson equation; finite differences; sparse linear systems; conjugate gradient; incomplete Cholesky; conditioning.
+
+%=====================================================================
+\section{Introduction}\label{sec:intro}
+
+\subsection{Motivation and background}
+Heat conduction in solids is described by Fourier's law and the heat equation \cite{carslaw,incropera}. When nothing changes in time, the temperature satisfies Poisson's equation, the basic example of an elliptic PDE \cite{strauss,evans}. For a rectangle, separation of variables and Fourier series give an explicit formula \cite{carslaw,strauss}, which is a very useful reference to test numerical codes. For general shapes and sources there is no formula, and one uses numerical methods; finite differences are the simplest \cite{leveque}. They turn the PDE into a large sparse linear system, and then the solver matters. Direct methods based on LU or Cholesky factorisation are robust but create fill-in \cite{davis,trefethen}; the classical Jacobi and Gauss--Seidel iterations are simple but slow \cite{varga,saad}; and conjugate gradients \cite{hestenes}, possibly with an incomplete Cholesky preconditioner \cite{meijerink,saad}, are the usual choice for large symmetric positive definite systems. The plate problem connects both courses: the PDE gives the model and the analytical reference, and numerical linear algebra gives the solvers and the sensitivity analysis.
+
+\subsection{Physical assumptions}
+We model a thin flat plate of side $L$ \cite{incropera}: (i) the material is homogeneous and isotropic with constant conductivity $k$; (ii) the faces are insulated, so the temperature $T(x,y)$ depends only on the in-plane coordinates; (iii) heat is generated uniformly at a constant rate $q$ per unit volume; (iv) the situation is steady; (v) the four edges are kept at the constant temperature $T_0$ (for example pressed against ice). The energy balance is $-k\,\Delta T=q$ with $T=T_0$ on the edges. With $x'=x/L$, $y'=y/L$ and $u=k(T-T_0)/(qL^2)$ we obtain the dimensionless problem~\eqref{eq:poisson}; $u=1$ means a temperature rise of $qL^2/k$ above the edges.
+
+\subsection{Scope and questions}
+We answer four questions: (1) how well does the finite-difference solution reproduce the series reference, and how does the error change under refinement? (2) How do the conditioning of $\Ah$ and the sensitivity of the solution grow with the grid size? (3) How do the iterations and runtime of the solvers grow, and which solver is best in our tests? (4) Is the solver error small compared with the discretisation error? We only treat the uniform source on the unit square; the Dirichlet-principle extension and multigrid are not treated. Section~\ref{sec:formulation} derives the series and the linear system, Section~\ref{sec:methods} explains the methods, Section~\ref{sec:results} gives the results and Section~\ref{sec:conclusions} the conclusions.
+
+%=====================================================================
+\section{Mathematical formulation}\label{sec:formulation}
+
+\subsection{The model}
+Let $\Omega=(0,1)^2$. We look for $u$ with
+\begin{equation}\label{eq:poisson}
+-\Delta u = -\left(u_{xx}+u_{yy}\right)=1 \ \text{ in } \Omega, \qquad u=0 \ \text{ on } \partial\Omega .
+\end{equation}
+The problem is elliptic with a unique solution \cite{evans}; $u>0$ inside and, by symmetry, the maximum is at the centre.
+
+\subsection{Analytical solution by a double sine series}\label{sec:series}
+For integers $p,q\ge1$ let $\varphi_{pq}(x,y)=\sin(p\pi x)\sin(q\pi y)$. These functions vanish on $\partial\Omega$, they are orthogonal with $\iint_\Omega\varphi_{pq}^2\,dx\,dy=\tfrac14$ \cite{strauss}, and
+\begin{equation}\label{eq:eigen}
+-\Delta\varphi_{pq}=\pi^2(p^2+q^2)\,\varphi_{pq}.
+\end{equation}
+We expand the source $1=\sum_{p,q}b_{pq}\varphi_{pq}$. By orthogonality,
+\begin{equation}\label{eq:bpq}
+b_{pq}=4\iint_\Omega \varphi_{pq}\,dx\,dy
+=4\int_0^1\!\sin(p\pi x)\,dx\int_0^1\!\sin(q\pi y)\,dy .
+\end{equation}
+Evaluating the integrals in~\eqref{eq:bpq}: since $\int_0^1\sin(p\pi x)\,dx=\frac{1-\cos p\pi}{p\pi}$ equals $\frac{2}{p\pi}$ for odd $p$ and $0$ for even $p$, we get $b_{pq}=\dfrac{16}{\pi^2pq}$ for $p,q$ odd and $b_{pq}=0$ otherwise. Writing $u=\sum c_{pq}\varphi_{pq}$, equation~\eqref{eq:eigen} gives $-\Delta u=\sum \pi^2(p^2+q^2)c_{pq}\varphi_{pq}$, and comparing coefficients with the source gives $\pi^2(p^2+q^2)c_{pq}=b_{pq}$. Therefore
+\begin{equation}\label{eq:series}
+u(x,y)=\sum_{p,q\ \mathrm{odd}}\frac{16}{\pi^4\,pq\,(p^2+q^2)}\,\sin(p\pi x)\sin(q\pi y).
+\end{equation}
+Every term satisfies the boundary condition and the coefficients decay like $1/(pq(p^2+q^2))$, so the series converges quickly \cite{strauss}. The centre value is $u(\tfrac12,\tfrac12)=0.0736713533$. In all computations we truncate~\eqref{eq:series} and keep exactly the odd indices $p,q\in\{1,3,5,\dots,4001\}$, that is $2001^2\approx4.0\times10^{6}$ terms ($P=4001$); Section~\ref{sec:grids} checks that this is accurate enough. We call the result the \emph{series reference}.
+
+\subsection{Finite differences and the linear system}\label{sec:fd}
+Take $m$ interior points per direction, $h=1/(m+1)$ and nodes $(ih,jh)$. By Taylor expansion, $u_{xx}\approx\frac{u_{i-1,j}-2u_{ij}+u_{i+1,j}}{h^2}$ with error $O(h^2)$, and the same in $y$. This gives the five-point scheme \cite{leveque}
+\begin{equation}\label{eq:stencil}
+\frac{4U_{ij}-U_{i-1,j}-U_{i+1,j}-U_{i,j-1}-U_{i,j+1}}{h^2}=1,\qquad 1\le i,j\le m,
+\end{equation}
+with $U_{ij}\approx u(ih,jh)$ and zero values at the boundary. Applying~\eqref{eq:stencil} at every node and numbering the nodes row by row we obtain $\Ah U=S$ with $N=m^2$ unknowns,
+\begin{equation}\label{eq:matrix}
+\Ah=\frac1{h^2}\,(I\otimes T+T\otimes I),\qquad T=\operatorname{tridiag}(-1,2,-1)\in\mathbb R^{m\times m},\qquad S=(1,\dots,1)^T ,
+\end{equation}
+where $\otimes$ is the Kronecker product. In~\eqref{eq:matrix}, $\Ah$ is sparse (at most five non-zeros per row), symmetric and positive definite, with eigenvalues \cite{leveque}
+\begin{equation}\label{eq:eigA}
+\lambda_{pq}=\frac4{h^2}\left(\sin^2\frac{p\pi h}2+\sin^2\frac{q\pi h}2\right),\qquad 1\le p,q\le m.
+\end{equation}
+Hence, by~\eqref{eq:eigA}, $\lambda_{\min}\approx2\pi^2$, $\lambda_{\max}\approx8/h^2$ and
+\begin{equation}\label{eq:kappa}
+\kappa_2(\Ah)=\cot^2\!\left(\frac{\pi h}2\right)\approx\frac4{\pi^2h^2},
+\end{equation}
+so halving $h$ multiplies $\kappa_2$ by about $4$. If $U_k$ approximates $U=\Ah^{-1}S$ with residual $r_k=S-\Ah U_k$, then \cite{trefethen}
+\begin{equation}\label{eq:bound}
+\frac{\norm{U-U_k}_2}{\norm{U}_2}\le\kappa_2(\Ah)\,\rho_k,\qquad \rho_k=\frac{\norm{S-\Ah U_k}_2}{\norm{S}_2},
+\end{equation}
+and a relative perturbation $\delta S$ of the right-hand side changes $U$ by at most $\kappa_2(\Ah)\norm{\delta S}_2/\norm{S}_2$ (relative). Both bounds concern the relative error in the vector 2-norm.
+
+\subsection{Verification problem}\label{sec:verif}
+To test the code we use a separate problem with a known solution: $u^*=\sin(\pi x)\sin(\pi y)$ is zero on $\partial\Omega$ and solves $-\Delta u^*=f^*$ with $f^*=2\pi^2\sin(\pi x)\sin(\pi y)$. We solve $\Ah U=f^*(ih,jh)$ and compare with $u^*$. This only checks the discretisation and the code; the plate itself has $f=1$.
+
+%=====================================================================
+\section{Methods}\label{sec:methods}
+
+\subsection{Grids, error measures and accuracy of the reference}\label{sec:grids}
+For the refinement study we use the odd values $m=9,19,39,79,159$ ($h=1/10,\dots,1/160$). With $m$ odd the line $x=1/2$ and the centre are grid nodes, so no interpolation is needed, and $h$ is exactly halved at each step. For the solvers we add $m=99$ ($N=9\,801$, about $10^4$ unknowns). With $e_{ij}=U_{ij}-u(ih,jh)$ we use
+\[
+e_{\max}=\max_{i,j}|e_{ij}|,\qquad e_{L^2}=h\,\norm{e}_2,\qquad E_{\mathrm{rel}}=\frac{\norm{e}_2}{\norm{u}_2},
+\]
+where $\norm{\cdot}_2$ runs over all nodes. The first two measure the error over the whole plate; $E_{\mathrm{rel}}$ is the same kind of measure as in~\eqref{eq:bound}, which allows a fair comparison with the solver error. The observed order is $\log_2(e_h/e_{h/2})$, and $u(ih,jh)$ comes from the series reference without rounding. Going from $P=2001$ to $P=4001$ changes the series values on every grid by at most $4.6\times10^{-10}$, more than 4000 times smaller than the smallest discretisation error we measure ($2.3\times10^{-6}$); an independent exact summation in $y$ agrees to $5.1\times10^{-11}$ (Appendix~\ref{app:trunc}). So the reference is accurate enough for all comparisons.
+
+\subsection{Linear solvers}\label{sec:solvers}
+\emph{Sparse LU} is SciPy's \texttt{spsolve} \cite{scipy}. \emph{Cholesky} uses $\Ah=LL^T$, which exists because $\Ah$ is symmetric positive definite. We use a \emph{dense} version (\texttt{cho\_factor} on the full $N\times N$ matrix, $N^2$ numbers, only up to $m=79$) and a \emph{banded} version (LAPACK band storage, $(m+1)N$ numbers, because $\Ah$ has bandwidth $m$). Factors of sparse matrices have more non-zeros than the matrix (fill-in) \cite{davis}.
+
+\emph{Jacobi and Gauss--Seidel} (written by us) have the form $U_{k+1}=U_k+M^{-1}(S-\Ah U_k)$ with $M=D$ or $M=D+L_{\Ah}$ ($D$ the diagonal, $L_{\Ah}$ the strictly lower part). For this matrix the spectral radii are $\cos(\pi h)$ and $\cos^2(\pi h)$ \cite{varga,saad}, so a reduction $\varepsilon$ needs about $\ln(1/\varepsilon)/(-\ln\rho)\approx 2\ln(1/\varepsilon)/(\pi^2h^2)$ iterations for Jacobi and half of that for Gauss--Seidel: both grow like $h^{-2}$.
+
+\emph{CG} (written by us) minimises the error in the $\Ah$-norm over the Krylov space \cite{hestenes}. The classical estimate $\norm{e_k}_{\Ah}\le2\big(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\big)^k\norm{e_0}_{\Ah}$ suggests about $\frac{\sqrt{\kappa}}2\ln\frac2\varepsilon\sim h^{-1}$ iterations; it is a worst-case estimate for the $\Ah$-norm of the error, so we use it only as a guide.
+
+\emph{IC(0)-CG} uses $M=\tilde L\tilde L^T$, where $\tilde L$ is computed like the Cholesky factor but keeping only the pattern of the lower triangle of $\Ah$ (no fill-in) \cite{meijerink,saad}. Each iteration needs two triangular solves, so it costs more but should need fewer iterations. We programmed IC(0) ourselves in Python. GMRES and MINRES are not used because CG covers the symmetric positive definite case.
+
+\subsection{Stopping criteria and timing}\label{sec:timing}
+Iterative methods start at $U_0=0$ and stop when $\rho_k<10^{-8}$. For \emph{every} method (also the direct ones) we recompute $\rho=\norm{S-\Ah U}_2/\norm{S}_2$ explicitly from the final $U$ and report it; no library iterative routine is used, so there are no hidden stopping tests. We also report the solver error $\norm{U-U_{\mathrm{LU}}}_2/\norm{U_{\mathrm{LU}}}_2$ with respect to the LU solution.
+
+Times are wall-clock times (\texttt{perf\_counter}); we report the \emph{median} of 7 repetitions (5 on the finest grid), and 3 repetitions for Jacobi and Gauss--Seidel (1 on the finest grid, where one run takes tens of seconds). They include the set-up of each method (ordering and factorisation for LU, band storage for banded Cholesky, construction of $\tilde L$ and its triangular solvers for IC(0)) and the solve, but not the assembly of $\Ah$ and $S$ or the computation of $\rho$. We used Python 3.13, NumPy 2.5.3 and SciPy 1.18.1 on a 2-core computer. Between repeated runs the fast methods varied by about $20$--$30\%$, so only large differences should be trusted.
+
+%=====================================================================
+\section{Results and discussion}\label{sec:results}
+
+\paragraph{Small examples.} For $m=2$ ($N=4$) all four unknowns equal $1/18\approx0.0556$; no node is the centre, so we compare at the same nodes, where the series gives $0.0603$ (difference $4.8\times10^{-3}$). For $m=3$ the centre is a node: $U_c=9/128=0.0703$ against $u_c=0.0737$ (difference $3.4\times10^{-3}$). These grids only illustrate the assembly of the system.
+
+\subsection{Verification and accuracy}
+Table~\ref{tab:acc} gives the errors for the verification problem and for the plate. For the verification problem the observed order is $2.00$ at every refinement, so the code behaves as expected. For the plate, Figure~\ref{fig:profile} (left) compares the profile $u(0.5,y)$ with the series: already $h=1/20$ is indistinguishable from it by eye. The error is negative everywhere (the finite-difference temperature is slightly lower) and largest at the centre (map in Appendix~\ref{app:figs}), so the centre error equals $e_{\max}$; $e_{L^2}$ and $E_{\mathrm{rel}}$ are smaller because the error is small near the edges. All measures have observed order $2$ and $e_{\max}/h^2\approx0.058$ on all grids (Figure~\ref{fig:profile}, right); on the finest grid $e_{\max}=2.3\times10^{-6}$ and $E_{\mathrm{rel}}=3.3\times10^{-5}$. (The textbook estimate needs bounded fourth derivatives, not guaranteed near the corners since $f=1$ does not vanish there; we did not analyse this.)
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Errors for the plate ($f=1$, against the series reference $u_c=0.0736713533$) and for the verification problem (against $u^*$). $U_c$ is the centre temperature; orders refer to $e_{\max}$.}\label{tab:acc}
+\begin{tabular}{@{}rrccccc|cc@{}}
+\toprule
+ & & \multicolumn{5}{c|}{Plate, $f=1$} & \multicolumn{2}{c}{Verification}\\
+$m$ & $N$ & $U_c$ & $e_{\max}$ & $e_{L^2}$ & $E_{\mathrm{rel}}$ & order & $e_{\max}$ & order\\
+\midrule
+9 & 81 & 0.0730984 & $5.7\times10^{-4}$ & $3.4\times10^{-4}$ & $8.3\times10^{-3}$ & -- & $8.3\times10^{-3}$ & -- \\
+19 & 361 & 0.0735267 & $1.4\times10^{-4}$ & $8.6\times10^{-5}$ & $2.1\times10^{-3}$ & 1.99 & $2.1\times10^{-3}$ & 2.01 \\
+39 & 1\,521 & 0.0736351 & $3.6\times10^{-5}$ & $2.2\times10^{-5}$ & $5.3\times10^{-4}$ & 2.00 & $5.1\times10^{-4}$ & 2.00 \\
+79 & 6\,241 & 0.0736623 & $9.1\times10^{-6}$ & $5.4\times10^{-6}$ & $1.3\times10^{-4}$ & 2.00 & $1.3\times10^{-4}$ & 2.00 \\
+159 & 25\,281 & 0.0736691 & $2.3\times10^{-6}$ & $1.4\times10^{-6}$ & $3.3\times10^{-5}$ & 2.00 & $3.2\times10^{-5}$ & 2.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_error.png}
+\caption{Left: temperature along $x=1/2$, series reference (line) and finite differences for $h=1/6$ and $h=1/20$ (markers). Right: error against $h$ (log--log) for the plate and the verification problem; the dotted line has slope $2$.}\label{fig:profile}
+\end{figure}
+
+\subsection{Conditioning and sensitivity}\label{sec:cond}
+The computed eigenvalues of $\Ah$ for $m=9,19,39$ give $\kappa_2=39.9$, $161.4$ and $647.8$, equal to~\eqref{eq:kappa} in all printed digits; for larger $m$ we use the formula (Table~\ref{tab:errors}), e.g.\ $\kappa_2\approx10\,375$ at $m=159$. As predicted it grows by about $4$ per refinement. To test sensitivity we perturbed $S$ by a relative size $\delta=10^{-6}$ in random directions ($m=39$, 20 trials): the largest relative change in $U$ was $8.1\times10^{-8}$, far below the bound $\kappa_2\delta=6.5\times10^{-4}$. The bound is sharp only for special perturbations: if $S$ is the eigenvector of the largest eigenvalue and $\delta S$ that of the smallest ($m=19$), the change is $1.6\times10^{-4}=\kappa_2\delta$. Our source $S=(1,\dots,1)^T$ is smooth, so the plate is much less sensitive than this worst case.
+
+\subsection{Solvers}
+\paragraph{Sparsity.} Figure~\ref{fig:spy} (Appendix~\ref{app:figs}) shows the pattern of $\Ah$ for $m=7$: $217$ non-zeros, against $349$ in its Cholesky factor, which fills the band. For $m=159$ the matrix has $125\,769$ non-zeros (about five per row), banded Cholesky stores $4.0\times10^{6}$ numbers, dense Cholesky would need $6.4\times10^{8}$, and IC(0) keeps $75\,525$.
+
+\paragraph{Iterations.} Table~\ref{tab:iters} and Figure~\ref{fig:solvers} show the iterations to reach $\rho<10^{-8}$ and the estimates of Section~\ref{sec:solvers}. For Jacobi and Gauss--Seidel the counts are multiplied by $4$ per refinement, as predicted for $h^{-2}$, and match the formula within about $1\%$ ($94\,497$ observed against $95\,554$ predicted on the finest grid); Gauss--Seidel needs half of Jacobi. CG is multiplied by about $2$ per refinement, as predicted for $h^{-1}$, but needs far fewer iterations than the estimate ($296$ against $973$): the estimate is a worst-case bound, not a prediction. IC(0)-CG needs 1.8 to 2.4 times fewer iterations than CG, but its count still roughly doubles per refinement: the preconditioner reduced the constant, not the growth rate.
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Iterations to reach $\rho<10^{-8}$ (observed, columns 3--6) and theoretical estimates for Jacobi (J), Gauss--Seidel (GS) and CG (last three columns, Section~\ref{sec:solvers}).}\label{tab:iters}
+\begin{tabular}{@{}rrrrrrrrr@{}}
+\toprule
+$m$ & $N$ & Jacobi & GS & CG & IC(0)-CG & J theory & GS theory & CG estimate \\
+\midrule
+19 & 361 & 1\,474 & 738 & 35 & 19 & 1\,487 & 743 & 121 \\
+39 & 1\,521 & 5\,907 & 2\,955 & 73 & 34 & 5\,966 & 2\,983 & 243 \\
+79 & 6\,241 & 23\,628 & 11\,815 & 148 & 63 & 23\,884 & 11\,942 & 487 \\
+99 & 9\,801 & 36\,917 & 18\,460 & 185 & 78 & 37\,322 & 18\,661 & 608 \\
+159 & 25\,281 & 94\,497 & 47\,250 & 296 & 123 & 95\,554 & 47\,777 & 973 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_solvers.png}
+\caption{Left: relative residual $\rho_k$ against the iteration number for $m=39$. Right: iterations to reach $10^{-8}$ against $1/h$, with reference slopes $1$ and $2$.}\label{fig:solvers}
+\end{figure}
+
+\paragraph{Accuracy and runtime.} Table~\ref{tab:solvers} compares the methods for $m=99$ ($\approx10^4$ unknowns) and $m=159$; the other grids are in Appendix~\ref{app:tables}. All methods reach $\rho\le10^{-8}$ (the direct ones about $10^{-13}$) and all solver errors are at most $1.2\times10^{-8}$. On the finest grid Jacobi needs $18$\,s and Gauss--Seidel $25$\,s, against $0.067$\,s for CG, about 270 times faster than Jacobi; Gauss--Seidel has half the iterations of Jacobi but is slower, as each iteration contains a triangular solve. CG was faster than sparse LU ($0.073$\,s) on all five grids, but on the finest grid by only 7\%, within the variation between runs (for LU at $m=159$ we saw 0.07 to 0.10\,s in different runs), so we regard them as comparable there. Banded Cholesky was the fastest method on the two smallest grids, but takes $0.11$\,s on the finest, more than sparse LU, because its storage grows like $m^3$. Dense Cholesky needed $2.0$\,s at $m=79$ against $0.015$\,s for sparse LU and would need about 770\,MB at $m=99$. IC(0)-CG used fewer iterations but was slower than CG: $0.25$\,s against $0.067$\,s on the finest grid, of which $0.12$\,s is set-up, and each iteration costs about 5 times more because of the two triangular solves. This holds for our Python implementation of IC(0); we do not claim that preconditioning is useless in general.
+\begin{table}[t]
+\centering\small
+\caption{Solvers for $m=99$ ($N=9\,801$) and $m=159$ ($N=25\,281$). $\rho=\norm{S-\Ah U}_2/\norm{S}_2$ is computed explicitly from the final $U$; the error is relative to the LU solution; times are medians in seconds (Section~\ref{sec:timing}); for IC(0)-CG the time includes the set-up.}\label{tab:solvers}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{$m=99$ ($N=9\,801$)}}\\
+Sparse LU & -- & $2.9\times10^{-13}$ & -- & 0.021 \\
+Banded Cholesky & -- & $4.6\times10^{-13}$ & $5.7\times10^{-14}$ & 0.017 \\
+Jacobi & 36\,917 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 2.5 \\
+Gauss--Seidel & 18\,460 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 3.9 \\
+CG & 185 & $9.3\times10^{-9}$ & $6.8\times10^{-11}$ & 0.015 \\
+IC(0)-CG & 78 & $9.1\times10^{-9}$ & $1.3\times10^{-10}$ & 0.092 \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{$m=159$ ($N=25\,281$)}}\\
+Sparse LU & -- & $6.6\times10^{-13}$ & -- & 0.073 \\
+Banded Cholesky & -- & $1.5\times10^{-12}$ & $9.3\times10^{-14}$ & 0.11 \\
+Jacobi & 94\,497 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 18 \\
+Gauss--Seidel & 47\,250 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 25 \\
+CG & 296 & $9.3\times10^{-9}$ & $7.3\times10^{-11}$ & 0.067 \\
+IC(0)-CG & 123 & $8.7\times10^{-9}$ & $1.1\times10^{-10}$ & 0.25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Solver error against discretisation error}
+Table~\ref{tab:errors} compares both errors in the same measure, the relative 2-norm error. The discretisation error $E_{\mathrm{rel}}$ falls like $h^2$ from $2.1\times10^{-3}$ ($m=19$) to $3.3\times10^{-5}$. The guarantee~\eqref{eq:bound} with $\rho=10^{-8}$ is $\kappa_2\rho$, which grows like $h^{-2}$ and on the finest grid ($1.0\times10^{-4}$) is even larger than $E_{\mathrm{rel}}$, so the bound alone does not prove that the solver error is negligible. The observed errors are much smaller: $1.2\times10^{-8}$ for Jacobi (about the size of $\rho$) and $7.3\times10^{-11}$ for CG, more than three orders of magnitude below $E_{\mathrm{rel}}$. The bound is a worst case reached only for special right-hand sides, while our source is smooth (Section~\ref{sec:cond}). Hence the discretisation error dominates on all grids and the tolerance $10^{-8}$ is sufficient.
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Discretisation error and solver error in the relative 2-norm. $\kappa_2\rho$ is the guarantee of~\eqref{eq:bound} for $\rho=10^{-8}$; the last two columns are the observed solver errors with respect to LU.}\label{tab:errors}
+\begin{tabular}{@{}rrccccc@{}}
+\toprule
+$m$ & $N$ & $\kappa_2(\Ah)$ & $E_{\mathrm{rel}}$ & $\kappa_2\rho$ & Jacobi & CG\\
+\midrule
+19 & 361 & 161 & $2.1\times10^{-3}$ & $1.6\times10^{-6}$ & $1.2\times10^{-8}$ & $1.3\times10^{-10}$ \\
+39 & 1\,521 & 648 & $5.3\times10^{-4}$ & $6.5\times10^{-6}$ & $1.2\times10^{-8}$ & $7.0\times10^{-11}$ \\
+79 & 6\,241 & 2593 & $1.3\times10^{-4}$ & $2.6\times10^{-5}$ & $1.2\times10^{-8}$ & $6.4\times10^{-11}$ \\
+159 & 25\,281 & 10375 & $3.3\times10^{-5}$ & $1.0\times10^{-4}$ & $1.2\times10^{-8}$ & $7.3\times10^{-11}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Conclusions}\label{sec:conclusions}
+\textbf{Analytical against numerical.} The finite-difference solution agrees with the series reference to $2.3\times10^{-6}$ in the maximum norm ($3.3\times10^{-5}$ relative) for $h=1/160$; the error has order $2$ under refinement (from $5.7\times10^{-4}$ at $h=1/10$) and is largest at the centre, and the code was verified on a known solution. The series is exact and cheap to evaluate at any point but needs a rectangle and a simple source; finite differences are approximate but apply to general shapes and sources.
+
+\textbf{Conditioning and solvers.} $\kappa_2(\Ah)=\cot^2(\pi h/2)$ grows like $h^{-2}$, and so does the worst-case sensitivity, but the smooth plate problem is far less sensitive. In our tests ($m$ from 19 to 159, up to $25\,281$ unknowns, tolerance $10^{-8}$) plain CG was the best choice: $296$ iterations on the finest grid with solver error $7.3\times10^{-11}$, faster than sparse LU on all grids and the fastest method overall from $m=79$ on (banded Cholesky was faster on the two smallest grids). On the finest grid, however, sparse LU was within about 7\% of CG and is exact to rounding error, so it is an equally reasonable choice in two dimensions. Jacobi and Gauss--Seidel need $O(h^{-2})$ iterations and are hundreds of times slower; dense Cholesky does not scale; IC(0) halved the iterations but did not reduce the runtime in our implementation. The solver error was always far below the discretisation error, so the accuracy of the temperature is limited by $h$ and not by the solver.
+
+\textbf{Limitations.} All timings come from one computer and one Python implementation (IC(0) is not optimised; the slowest methods were timed once on the finest grid), and we tested one smooth source in 2D, so the ranking of direct and iterative methods may change in other settings, for example in 3D. Natural next steps are multigrid, three-dimensional problems and non-uniform sources.
+
+%=====================================================================
+\begin{thebibliography}{99}
+\bibitem{carslaw} H. S. Carslaw and J. C. Jaeger, \textit{Conduction of heat in solids}, 2nd ed., Oxford University Press, Oxford, 1959.
+\bibitem{incropera} Frank P. Incropera, David P. DeWitt, Theodore L. Bergman, and Adrienne S. Lavine, \textit{Fundamentals of heat and mass transfer}, 6th ed., John Wiley \& Sons, Hoboken, NJ, 2007.
+\bibitem{strauss} Walter A. Strauss, \textit{Partial differential equations: An introduction}, 2nd ed., John Wiley \& Sons, Chichester, 2008.
+\bibitem{evans} Lawrence C. Evans, \textit{Partial differential equations}, 2nd ed., Graduate Studies in Mathematics, vol.~19, American Mathematical Society, Providence, RI, 2010.
+\bibitem{leveque} Randall J. LeVeque, \textit{Finite difference methods for ordinary and partial differential equations}, SIAM, Philadelphia, PA, 2007.
+\bibitem{trefethen} Lloyd N. Trefethen and David Bau III, \textit{Numerical linear algebra}, SIAM, Philadelphia, PA, 1997.
+\bibitem{davis} Timothy A. Davis, \textit{Direct methods for sparse linear systems}, SIAM, Philadelphia, PA, 2006.
+\bibitem{varga} Richard S. Varga, \textit{Matrix iterative analysis}, 2nd ed., Springer Series in Computational Mathematics, vol.~27, Springer, Berlin, 2000.
+\bibitem{saad} Yousef Saad, \textit{Iterative methods for sparse linear systems}, 2nd ed., SIAM, Philadelphia, PA, 2003.
+\bibitem{hestenes} Magnus R. Hestenes and Eduard Stiefel, \textit{Methods of conjugate gradients for solving linear systems}, Journal of Research of the National Bureau of Standards \textbf{49} (1952), no.~6, 409--436.
+\bibitem{meijerink} J. A. Meijerink and H. A. van der Vorst, \textit{An iterative solution method for linear systems of which the coefficient matrix is a symmetric M-matrix}, Mathematics of Computation \textbf{31} (1977), no.~137, 148--162.
+\bibitem{scipy} Pauli Virtanen et al., \textit{SciPy 1.0: fundamental algorithms for scientific computing in Python}, Nature Methods \textbf{17} (2020), 261--272.
+\end{thebibliography}
+
+%=====================================================================
+\section*{Declaration of Contributions and AI Use}
+
+\subsection*{Teamwork and review process}
+[TO COMPLETE BY THE GROUP: how you planned the work, how you reviewed each other's parts, and how the final version was approved.]
+
+\subsection*{Individual contributions}
+\noindent\textbf{Jaime Arrabal Gómez:} [TO COMPLETE]\\
+\textbf{Eduardo María de Carvalho Amaro Frère:} [TO COMPLETE]\\
+\textbf{Mateo Brunet-Debaines Ortiz:} [TO COMPLETE]\\
+\textbf{Rufus Oliver Howard-Vyse:} [TO COMPLETE]\\
+\textbf{Armando Trivellato Pérez-Cuvit:} [TO COMPLETE]
+
+\subsection*{Generative AI and other digital tools}
+Tool: Claude (Anthropic), used by Eduardo María de Carvalho Amaro Frère [other members: add your own uses or write ``none'']. Purposes: (i) explaining the problem and the methods; (ii) helping to write and debug the Python code, including the final experiment script that produced all tables and figures; (iii) drafting and editing the \LaTeX{} text of this report from our own results and the instructors' feedback. Representative prompts: ``explain the Poisson plate problem step by step'', ``write the Python code to build the finite-difference matrix'', ``write the final report in simple student style addressing the teacher's feedback''. Verification: we ran the script ourselves, checked that the numbers in the report are the ones printed by the script, checked the mathematics of Section~\ref{sec:formulation} by hand, and checked every reference. [Confirm or edit this paragraph so that it describes exactly what the group did.] The software libraries used are NumPy, Matplotlib and SciPy \cite{scipy}; the code is described in Appendix~\ref{app:repro}.
+
+%=====================================================================
+\appendix
+\section{Series truncation and independent check}\label{app:trunc}
+Table~\ref{tab:trunc} shows the value at the centre for different truncations $P$ (odd $p,q\le P$) against the value obtained from the exact summation in $y$ described below. The error decreases roughly like $P^{-3}$; with $P=4001$ it is far below the smallest discretisation error.
+\begin{table}[h]
+\centering\small
+\caption{Series truncation at the centre: $u_P(\tfrac12,\tfrac12)$ and its difference to the reference value $0.0736713533$ obtained from the single series below.}\label{tab:trunc}
+\begin{tabular}{@{}rrcc@{}}
+\toprule
+$P$ & terms & $u_P(\tfrac12,\tfrac12)$ & error\\
+\midrule
+1 & 1 & 0.0821278580 & $8.5\times10^{-3}$ \\
+3 & 4 & 0.0721914011 & $1.5\times10^{-3}$ \\
+5 & 9 & 0.0742056767 & $5.3\times10^{-4}$ \\
+11 & 36 & 0.0736005296 & $7.1\times10^{-5}$ \\
+21 & 121 & 0.0736834091 & $1.2\times10^{-5}$ \\
+51 & 676 & 0.0736704406 & $9.1\times10^{-7}$ \\
+101 & 2\,601 & 0.0736714750 & $1.2\times10^{-7}$ \\
+201 & 10\,201 & 0.0736713689 & $1.6\times10^{-8}$ \\
+401 & 40\,401 & 0.0736713553 & $2.0\times10^{-9}$ \\
+1001 & 251\,001 & 0.0736713534 & $1.3\times10^{-10}$ \\
+2001 & 1\,002\,001 & 0.0736713533 & $1.7\times10^{-11}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Independent check.} Expanding only the source in $x$, $1=\sum_{p\ \mathrm{odd}}\frac{4}{p\pi}\sin(p\pi x)$, and writing $u=\sum_p w_p(y)\sin(p\pi x)$, each $w_p$ solves $w_p''-p^2\pi^2w_p=-\frac4{p\pi}$ with $w_p(0)=w_p(1)=0$, so
+\[
+u(x,y)=\sum_{p\ \mathrm{odd}}\frac{4}{p^3\pi^3}\sin(p\pi x)\left[1-\frac{\cosh\big(p\pi(y-\tfrac12)\big)}{\cosh(p\pi/2)}\right].
+\]
+This series converges like $p^{-3}$. With $p\le4001$ it differs from the double series by at most $5.1\times10^{-11}$ on all grids. Table~\ref{tab:trunc2} shows the change of the double series on every grid when $P$ goes from $2001$ to $4001$.
+\begin{table}[h]
+\centering\small
+\caption{Largest change of the series values on the grid when going from $P=2001$ to $P=4001$.}\label{tab:trunc2}
+\begin{tabular}{@{}rc@{}}
+\toprule
+$m$ & $\max|u_{2001}-u_{4001}|$\\
+\midrule
+9 & $3.7\times10^{-11}$ \\
+19 & $8.6\times10^{-11}$ \\
+39 & $1.8\times10^{-10}$ \\
+79 & $4.6\times10^{-10}$ \\
+99 & $4.5\times10^{-10}$ \\
+159 & $4.6\times10^{-10}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Supplementary figures}\label{app:figs}
+Figure~\ref{fig:maps} shows the temperature on the plate for $h=1/40$ and the difference between the finite-difference solution and the series reference. Figure~\ref{fig:spy} shows the sparsity pattern of $\Ah$ and of its Cholesky factor for $m=7$.
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_maps.png}
+\caption{Temperature on the plate for $h=1/40$ ($m=39$): finite differences (left), series reference (centre) and their difference multiplied by $10^{5}$ (right).}\label{fig:maps}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.62\linewidth]{fig_spy.png}
+\caption{Sparsity pattern (\texttt{spy}) of $\Ah$ for $m=7$ ($N=49$) and of its Cholesky factor $L$; the factor has more non-zeros than the matrix (fill-in).}\label{fig:spy}
+\end{figure}
+
+\section{Complete solver tables}\label{app:tables}
+Tables~\ref{tab:app19}--\ref{tab:app159} contain all methods on all grids, with the same conventions as Table~\ref{tab:solvers}. Dense Cholesky was only run up to $m=79$ because of memory.
+\begin{table}[h]
+\centering\small
+\caption{Solver comparison for $m=19$ ($N=361$). Medians of 7 repetitions (Jacobi, Gauss--Seidel: 3). IC(0)-CG time = set-up 0.0015 s + iterations 0.00059 s.}\label{tab:app19}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+Sparse LU & -- & $1.0\times10^{-14}$ & -- & 0.00063 \\
+Dense Cholesky & -- & $1.2\times10^{-14}$ & $1.1\times10^{-15}$ & 0.0014 \\
+Banded Cholesky & -- & $1.7\times10^{-14}$ & $9.9\times10^{-16}$ & 0.00019 \\
+Jacobi & 1\,474 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 0.014 \\
+Gauss--Seidel & 738 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 0.013 \\
+CG & 35 & $7.0\times10^{-9}$ & $1.3\times10^{-10}$ & 0.00043 \\
+IC(0)-CG & 19 & $4.8\times10^{-9}$ & $2.4\times10^{-10}$ & 0.0021 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[h]
+\centering\small
+\caption{Solver comparison for $m=39$ ($N=1\,521$). Medians of 7 repetitions (Jacobi, Gauss--Seidel: 3). IC(0)-CG time = set-up 0.0078 s + iterations 0.0029 s.}\label{tab:app39}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+Sparse LU & -- & $4.4\times10^{-14}$ & -- & 0.0025 \\
+Dense Cholesky & -- & $4.7\times10^{-14}$ & $8.4\times10^{-15}$ & 0.049 \\
+Banded Cholesky & -- & $9.3\times10^{-14}$ & $1.5\times10^{-14}$ & 0.0011 \\
+Jacobi & 5\,907 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 0.084 \\
+Gauss--Seidel & 2\,955 & $9.9\times10^{-9}$ & $1.2\times10^{-8}$ & 0.10 \\
+CG & 73 & $7.2\times10^{-9}$ & $7.0\times10^{-11}$ & 0.0014 \\
+IC(0)-CG & 34 & $1.0\times10^{-8}$ & $3.9\times10^{-10}$ & 0.011 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[h]
+\centering\small
+\caption{Solver comparison for $m=79$ ($N=6\,241$). Medians of 7 repetitions (Jacobi, Gauss--Seidel: 3). IC(0)-CG time = set-up 0.026 s + iterations 0.014 s.}\label{tab:app79}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+Sparse LU & -- & $1.7\times10^{-13}$ & -- & 0.015 \\
+Dense Cholesky & -- & $2.0\times10^{-13}$ & $2.5\times10^{-14}$ & 2.0 \\
+Banded Cholesky & -- & $2.9\times10^{-13}$ & $2.4\times10^{-14}$ & 0.0096 \\
+Jacobi & 23\,628 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 1.2 \\
+Gauss--Seidel & 11\,815 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 1.5 \\
+CG & 148 & $8.0\times10^{-9}$ & $6.4\times10^{-11}$ & 0.0070 \\
+IC(0)-CG & 63 & $8.7\times10^{-9}$ & $1.8\times10^{-10}$ & 0.040 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[h]
+\centering\small
+\caption{Solver comparison for $m=99$ ($N=9\,801$). Medians of 7 repetitions (Jacobi, Gauss--Seidel: 3). IC(0)-CG time = set-up 0.063 s + iterations 0.029 s.}\label{tab:app99}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+Sparse LU & -- & $2.9\times10^{-13}$ & -- & 0.021 \\
+Banded Cholesky & -- & $4.6\times10^{-13}$ & $5.7\times10^{-14}$ & 0.017 \\
+Jacobi & 36\,917 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 2.5 \\
+Gauss--Seidel & 18\,460 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 3.9 \\
+CG & 185 & $9.3\times10^{-9}$ & $6.8\times10^{-11}$ & 0.015 \\
+IC(0)-CG & 78 & $9.1\times10^{-9}$ & $1.3\times10^{-10}$ & 0.092 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[h]
+\centering\small
+\caption{Solver comparison for $m=159$ ($N=25\,281$). Medians of 5 repetitions (Jacobi, Gauss--Seidel: 1). IC(0)-CG time = set-up 0.12 s + iterations 0.13 s.}\label{tab:app159}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Method & Iterations & $\rho$ & Error vs.\ LU & Time [s]\\
+\midrule
+Sparse LU & -- & $6.6\times10^{-13}$ & -- & 0.073 \\
+Banded Cholesky & -- & $1.5\times10^{-12}$ & $9.3\times10^{-14}$ & 0.11 \\
+Jacobi & 94\,497 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 18 \\
+Gauss--Seidel & 47\,250 & $1.0\times10^{-8}$ & $1.2\times10^{-8}$ & 25 \\
+CG & 296 & $9.3\times10^{-9}$ & $7.3\times10^{-11}$ & 0.067 \\
+IC(0)-CG & 123 & $8.7\times10^{-9}$ & $1.1\times10^{-10}$ & 0.25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Code and reproducibility}\label{app:repro}
+All numbers and figures in this report are produced by the single Python script \texttt{experiments.py} (NumPy, SciPy, Matplotlib; Python 3.13, NumPy 2.5.3, SciPy 1.18.1). Running it takes about three minutes; it prints all values used in the report (saved in \texttt{results.txt}) and writes the four figures. The same code is included in the submitted Jupyter notebook. Jacobi, Gauss--Seidel, CG, IC(0) and the series are our own implementations; LU and Cholesky use SciPy/LAPACK. Iteration counts and errors are reproducible; timings depend on the computer.
+
+\end{document}
